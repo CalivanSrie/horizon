@@ -55,6 +55,19 @@ fn an_execute_runs_for_an_entity_of_another_level() {
             "execute positioned 8.5 70 -2.5 facing entity @e[tag=far] feet positioned ^ ^ ^2 run summon marker ~ ~ ~ {Tags:[\"faced\"]}",
             "execute positioned 6.5 70 -2.5 if entity @e[tag=faced,distance=..0.1]",
         ),
+        (
+            "execute at @e[tag=far] at @e[tag=far] run tp @e[tag=goer] ~ ~ ~1",
+            "execute in the_nether positioned 3.5 70 -1.5 if entity @e[tag=goer,distance=..0.1]",
+        ),
+        // A cow's eyes are 1.3 above its feet, and the marker stays in the Overworld.
+        (
+            "execute as @e[tag=far] positioned as @s anchored eyes run summon marker ^ ^ ^ {Tags:[\"eyes\"]}",
+            "execute positioned 3.5 71.3 -2.5 if entity @e[tag=eyes,distance=..0.1]",
+        ),
+        (
+            "execute as @e[tag=far] positioned 8.5 70 -2.5 anchored eyes facing 8.5 71.3 5 run summon marker ^ ^ ^2 {Tags:[\"level\"]}",
+            "execute positioned 8.5 71.3 -0.5 if entity @e[tag=level,distance=..0.1]",
+        ),
     ];
     with_game(|game| {
         game.native_lifecycle.world_open_ready().unwrap();
@@ -64,6 +77,7 @@ fn an_execute_runs_for_an_entity_of_another_level() {
         assert!(game.run_command(COW));
         game.enter_level(Dim::Overworld).unwrap();
         game.lan_assign_ids();
+        assert!(game.run_command("summon armor_stand 8.5 80 8.5 {Tags:[\"goer\"],NoGravity:1b}"));
         assert!(game.run_command("execute if entity @e[tag=far]"));
         assert!(!game.run_command("execute if entity @e[tag=far,distance=0..]"));
         let missed: Vec<_> = rows

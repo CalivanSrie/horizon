@@ -445,10 +445,14 @@ impl Game<'_> {
     }
     /// EntityAnchorArgument.Anchor.apply.
     pub(super) fn anchor_position(&self, s: &Source) -> [f64; 3] {
-        match s.entity {
-            Some(t) if s.eyes => [s.pos[0], s.pos[1] + self.target_eye_height(t), s.pos[2]],
-            _ => s.pos,
-        }
+        let Some(t) = s.entity.filter(|_| s.eyes) else {
+            return s.pos;
+        };
+        let height = match self.command_source_eyes {
+            Some((of, height)) if of == t => height,
+            _ => self.target_eye_height(t),
+        };
+        [s.pos[0], s.pos[1] + height, s.pos[2]]
     }
     /// Evaluate `f` with `source` as the command source, in the source's
     /// level (`CommandSourceStack.getLevel`): a server puts that level in
@@ -458,6 +462,12 @@ impl Game<'_> {
         source: Source,
         f: impl FnOnce(&mut Self) -> T,
     ) -> T {
+        // The anchor's entity can be in another level than the source.
+        let eyes = source.entity.filter(|_| source.eyes).and_then(|t| {
+            let height = self.beside(t, |g| g.target_eye_height(t))?;
+            Some((t, height))
+        });
+        let previous_eyes = std::mem::replace(&mut self.command_source_eyes, eyes);
         let previous = self.command_source.replace(source);
         // Opening a level can call mods after the swap, before it returns.
         let mut back = Some(self.dim);
@@ -469,6 +479,7 @@ impl Game<'_> {
             self.enter_command_level(back);
         }
         self.command_source = previous;
+        self.command_source_eyes = previous_eyes;
         out.unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     }
     /// `CommandSourceStack.getLevel`: the source's own level (`execute in`,
@@ -1022,7 +1033,8 @@ impl Game<'_> {
                         pos: pos?,
                         rot,
                         dimension: level,
-                        level: (level != self.dim).then_some(level),
+                        // A second `at` in the level the first one named stays there.
+                        level: (level != self.dim || s.level == Some(level)).then_some(level),
                         ..s
                     })
                 })
@@ -1142,9 +1154,18 @@ impl Game<'_> {
                     ..s
                 }]
             }
-            "on" => (s.entity)
-                .and_then(|t| self.beside(t, |g| g.relation(c, s)))
-                .unwrap_or_default(),
+            "on" => {
+                let Some(t) = s.entity else {
+                    return Ok(Vec::new());
+                };
+                // A guest is known in every level; what it rides is only in its own.
+                let back = self.enter_command_level(self.target_level(t));
+                let found = self.beside(t, |g| g.relation(c, s));
+                if let Some(back) = back {
+                    self.enter_command_level(back);
+                }
+                found.unwrap_or_default()
+            }
             "store" => vec![self.store_source(c, s)?],
             _ => return Err(err("command.unknown.command", &[])),
         })
