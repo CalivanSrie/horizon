@@ -1011,10 +1011,16 @@ impl Game<'_> {
                 .into_iter()
                 .filter_map(|t| {
                     // CommandSourceStack.withLevel(entity.level()).
-                    let level = self.target_level(t);
+                    let (level, pos, rot) = self.beside(t, |g| {
+                        (
+                            g.target_level(t),
+                            g.target_position(t),
+                            g.target_rotation(t),
+                        )
+                    })?;
                     Some(Source {
-                        pos: self.target_position(t)?,
-                        rot: self.target_rotation(t),
+                        pos: pos?,
+                        rot,
                         dimension: level,
                         level: (level != self.dim).then_some(level),
                         ..s
@@ -1027,7 +1033,7 @@ impl Game<'_> {
                     // withPosition keeps the anchor (only `positioned <pos>`
                     // resets it to the feet).
                     Some(Source {
-                        pos: self.target_position(t)?,
+                        pos: self.beside(t, |g| g.target_position(t))??,
                         ..s
                     })
                 })
@@ -1058,9 +1064,9 @@ impl Game<'_> {
             }
             "rotated" if c.has("as") => targets(self)?
                 .into_iter()
-                .map(|t| Source {
-                    rot: self.target_rotation(t),
-                    ..s
+                .filter_map(|t| {
+                    let rot = self.beside(t, |g| g.target_rotation(t))?;
+                    Some(Source { rot, ..s })
                 })
                 .collect(),
             "rotated" => {
@@ -1075,13 +1081,11 @@ impl Game<'_> {
                 targets(self)?
                     .into_iter()
                     .filter_map(|t| {
-                        let p = self.target_position(t)?;
-                        let y = if eyes {
-                            p[1] + self.target_eye_height(t)
-                        } else {
-                            p[1]
-                        };
-                        Some(self.facing(s, [p[0], y, p[2]]))
+                        let (p, eye_height) =
+                            self.beside(t, |g| (g.target_position(t), g.target_eye_height(t)))?;
+                        let [x, y, z] = p?;
+                        let y = if eyes { y + eye_height } else { y };
+                        Some(self.facing(s, [x, y, z]))
                     })
                     .collect()
             }
@@ -1138,10 +1142,24 @@ impl Game<'_> {
                     ..s
                 }]
             }
-            "on" => self.relation(c, s),
+            "on" => (s.entity)
+                .and_then(|t| self.beside(t, |g| g.relation(c, s)))
+                .unwrap_or_default(),
             "store" => vec![self.store_source(c, s)?],
             _ => return Err(err("command.unknown.command", &[])),
         })
+    }
+    /// Evaluate `f` where `t` is (`Entity.level()`): the level in place, or the other loaded
+    /// one a selector found it in. None when no level holds it.
+    pub(in crate::game) fn beside<T>(
+        &mut self,
+        t: Target,
+        f: impl FnOnce(&mut Self) -> T,
+    ) -> Option<T> {
+        if self.target_position(t).is_some() {
+            return Some(f(self));
+        }
+        self.in_target_level(t, f)
     }
     /// `ExecuteCommand.createRelationOperations`: the entities `on <relation>` reaches.
     fn relation(&mut self, c: &Context, s: Source) -> Vec<Source> {
@@ -1859,6 +1877,10 @@ fn is_player_in_place(
 #[cfg(test)]
 #[path = "execute_facing_tests.rs"]
 mod execute_facing_tests;
+
+#[cfg(test)]
+#[path = "execute_levels_tests.rs"]
+mod execute_levels_tests;
 
 #[cfg(test)]
 #[path = "execute_relation_tests.rs"]
