@@ -288,6 +288,24 @@ fn malformed_equipment_and_combat_components_are_left_out_whole() {
     }
 }
 
+/// A saved id a client could not read would disconnect it.
+#[test]
+fn an_equippable_with_an_unreadable_id_is_left_out() {
+    let long = "a".repeat(32_767);
+    for field in [
+        r#"asset_id:"Not An Id""#.to_owned(),
+        r#"camera_overlay:"a:b:c""#.to_owned(),
+        format!(r#"asset_id:"{long}""#),
+        r#"equip_sound:"A:b""#.to_owned(),
+        r#"shearing_sound:{sound_id:"a b"}"#.to_owned(),
+        r##"allowed_entities:"#a b""##.to_owned(),
+    ] {
+        let value = parse(&format!("{{slot:\"head\",{field}}}"));
+        let sent = builtin_component("minecraft:equippable", &value, &vanilla_id);
+        assert!(sent.is_none(), "{field:.60}");
+    }
+}
+
 /// The client's side of vanilla's `equippable`: with and without the optional sounds.
 #[test]
 fn a_client_reads_vanillas_equippable_back() {

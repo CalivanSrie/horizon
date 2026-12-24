@@ -2284,6 +2284,12 @@ fn tag_text(value: &horizon_core::nbt::Tag) -> Option<String> {
     }
 }
 
+/// `name` as the id a client can read: a valid resource location no longer than
+/// its string may be.
+fn resource_id(name: &str) -> Option<String> {
+    horizon_client_core::identifier::parse_identifier(name).filter(|id| id.len() <= 32767)
+}
+
 /// `SoundEvent.STREAM_CODEC` (a holder) from its saved form: a registered event's
 /// name, or an event of its own (`sound_id`, optional `range`).
 fn write_sound(
@@ -2291,9 +2297,9 @@ fn write_sound(
     ids: &dyn Fn(&str, &str) -> Option<i32>,
     w: &mut horizon_protocol::buf::Writer,
 ) -> Option<()> {
-    use horizon_world::datafix::dynamic::{as_number, namespaced};
+    use horizon_world::datafix::dynamic::as_number;
     if let Some(name) = tag_text(value) {
-        let name = namespaced(&name);
+        let name = resource_id(&name)?;
         match ids("minecraft:sound_event", &name) {
             Some(id) => w.varint(id.checked_add(1)?),
             None => {
@@ -2305,7 +2311,7 @@ fn write_sound(
         return Some(());
     }
     w.varint(0);
-    w.string(&namespaced(&tag_text(value.get("sound_id")?)?));
+    w.string(&resource_id(&tag_text(value.get("sound_id")?)?)?);
     match value.get("range") {
         Some(range) => {
             w.bool(true);
@@ -2600,7 +2606,7 @@ fn write_equippable(
         let id = value.get(key);
         w.bool(id.is_some());
         if let Some(id) = id {
-            w.string(&horizon_world::datafix::dynamic::namespaced(&tag_text(id)?));
+            w.string(&resource_id(&tag_text(id)?)?);
         }
     }
     write_optional_holder_set(
@@ -2747,7 +2753,7 @@ fn write_holder_set(
                 return None;
             }
             w.varint(0);
-            w.string(&horizon_world::datafix::dynamic::namespaced(tag));
+            w.string(&resource_id(tag)?);
             return Some(());
         }
     }
